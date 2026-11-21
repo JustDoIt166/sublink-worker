@@ -357,12 +357,20 @@ export function buildXhttpTransport(fields = {}) {
 	return transport;
 }
 
+// Xray renamed `tcp` to `raw`, and links often omit `type` entirely; all of
+// them mean "no transport layer", not a transport with an empty type.
+const PLAIN_TCP_TYPES = new Set([undefined, '', 'tcp', 'raw']);
+
+// `splithttp` is the pre-rename spelling of `xhttp`.
+const TRANSPORT_ALIASES = { splithttp: 'xhttp' };
+
 export function createTransportConfig(params) {
 	const rawType = typeof params.type === 'string' ? params.type.trim().toLowerCase() : params.type;
+	if (PLAIN_TCP_TYPES.has(rawType)) return undefined;
 	// xhttp (Xray's splithttp) is its own transport, not the legacy HTTP
 	// obfuscation. Folding it into `http` dropped path/host/mode and produced a
 	// `network: http` node that cannot connect to an xhttp-only server.
-	const type = rawType === 'xhttp' ? 'xhttp' : rawType;
+	const type = TRANSPORT_ALIASES[rawType] ?? rawType;
 
 	if (type === 'xhttp') {
 		return buildXhttpTransport(params);
@@ -399,6 +407,11 @@ export function createTransportConfig(params) {
 const INSECURE_PARAM_KEYS = ['insecure', 'allowInsecure', 'allow_insecure', 'skip-cert-verify'];
 export function parseInsecureParam(params = {}) {
 	return INSECURE_PARAM_KEYS.some(key => parseBool(params[key]) === true);
+}
+
+// uTLS fingerprint from a share link's `fp`; undefined leaves the client default.
+export function createUtlsConfig(fingerprint) {
+	return fingerprint ? { enabled: true, fingerprint } : undefined;
 }
 
 // Parse boolean value from various formats

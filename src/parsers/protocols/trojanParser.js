@@ -1,4 +1,4 @@
-import { parseServerInfo, parseUrlParams, createTlsConfig, createTransportConfig } from '../../utils.js';
+import { parseServerInfo, parseUrlParams, createTlsConfig, createTransportConfig, createUtlsConfig } from '../../utils.js';
 
 export function parseTrojan(url) {
     const { addressPart, params, name } = parseUrlParams(url);
@@ -10,6 +10,8 @@ export function parseTrojan(url) {
     if (!params.security) params.security = 'tls';
     const transport = params.type !== 'tcp' ? createTransportConfig(params) : undefined;
     const tls = createTlsConfig(params, transport?.type);
+    const utls = tls.enabled ? createUtlsConfig(params.fp) : undefined;
+    if (utls) tls.utls = utls;
     return {
         type: 'trojan',
         tag: name,
