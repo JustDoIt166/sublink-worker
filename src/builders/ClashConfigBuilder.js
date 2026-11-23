@@ -228,11 +228,6 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
                         path: proxy.transport.path,
                         headers: proxy.transport.headers
                     } : undefined,
-                    'xhttp-opts': proxy.transport?.type === 'xhttp' ? {
-                        path: proxy.transport.path,
-                        host: proxy.transport.headers?.host,
-                        mode: proxy.transport.mode
-                    } : undefined,
                     'reality-opts': proxy.tls?.reality?.enabled ? {
                         'public-key': proxy.tls.reality.public_key,
                         'short-id': proxy.tls.reality.short_id,
