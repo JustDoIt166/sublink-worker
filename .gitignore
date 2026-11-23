@@ -184,6 +184,9 @@ AGENTS.local.md
 # Local planning
 .roadmap/
 
+# Local agent memory
+.workbuddy/
+
 # Local upstream source references
 .upstreams/
 .codegraph/
