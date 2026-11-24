@@ -17,6 +17,12 @@ function unsupportedSurgeProxy(proxy, transport) {
     return `# ${proxy.tag} - Unsupported transport for ${proxy.type}: ${transport.type}`;
 }
 
+// Share-link parsers store the WebSocket Host as `Host`, while Clash YAML
+// input uses `host`; read both so Surge never emits `ws-headers=Host:undefined`.
+function wsHost(headers) {
+    return headers?.Host ?? headers?.host;
+}
+
 export class SurgeConfigBuilder extends BaseConfigBuilder {
     constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry, includeAutoSelect = true) {
         const resolvedBaseConfig = baseConfig ?? SURGE_CONFIG;
@@ -84,15 +90,55 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                 }
                 if (proxy.transport?.type === 'ws') {
                     surgeProxy += `, ws=true, ws-path=${proxy.transport.path}`;
-                    if (proxy.transport.headers) {
-                        surgeProxy += `, ws-headers=Host:${proxy.transport.headers.host}`;
-                    }
+                    const host = wsHost(proxy.transport.headers);
+                    if (host) surgeProxy += `, ws-headers=Host:${host}`;
                 } else if (proxy.transport?.type === 'grpc') {
                     surgeProxy += `, grpc-service-name=${proxy.transport.service_name}`;
                 } else if (isSurgeUnsupportedTransport(proxy.transport)) {
                     surgeProxy = unsupportedSurgeProxy(proxy, proxy.transport);
                 }
                 break;
+            case 'vless': {
+                // Surge added VLESS (incl. XHTTP/REALITY) in 2026-11; share-link
+                // parameter names map to the policy fields per manual.nssurge.com.
+                const parts = [`${proxy.tag} = vless`, proxy.server, proxy.server_port, `username=${proxy.uuid}`];
+                if (proxy.flow) parts.push(`flow=${proxy.flow}`);
+                if (proxy.encryption) parts.push(`encryption=${proxy.encryption}`);
+                if (proxy.tls?.enabled) {
+                    if (!proxy.tls.reality?.enabled) parts.push('tls=true');
+                    if (proxy.tls.server_name) parts.push(`sni=${proxy.tls.server_name}`);
+                    if (proxy.tls.alpn?.length) parts.push(`alpn=${proxy.tls.alpn.join(',')}`);
+                    if (proxy.tls.insecure && !proxy.tls.reality?.enabled) parts.push('skip-cert-verify=true');
+                    if (proxy.tls.reality?.enabled) {
+                        if (proxy.tls.reality.public_key) parts.push(`reality-public-key=${proxy.tls.reality.public_key}`);
+                        if (proxy.tls.reality.short_id) parts.push(`reality-short-id=${proxy.tls.reality.short_id}`);
+                    }
+                    if (proxy.tls.utls?.fingerprint) parts.push(`client-fingerprint=${proxy.tls.utls.fingerprint}`);
+                }
+                const transport = proxy.transport;
+                if (transport?.type === 'ws') {
+                    parts.push('ws=true', `ws-path=${transport.path}`);
+                    const host = wsHost(transport.headers) ?? transport.host;
+                    if (host) parts.push(`ws-headers=Host:${host}`);
+                } else if (transport?.type === 'xhttp') {
+                    parts.push('xhttp=true', `xhttp-path=${transport.path}`);
+                    const host = transport.host ?? wsHost(transport.headers);
+                    if (host) parts.push(`xhttp-host=${host}`);
+                    if (transport.mode) parts.push(`xhttp-mode=${transport.mode}`);
+                } else if (transport?.type === 'grpc') {
+                    parts.push('grpc=true');
+                    if (transport.service_name) parts.push(`grpc-service-name=${transport.service_name}`);
+                } else if (transport?.type === 'httpupgrade') {
+                    parts.push('ws=true', 'ws-http-upgrade=true', `ws-path=${transport.path}`);
+                    const host = transport.host ?? wsHost(transport.headers);
+                    if (host) parts.push(`ws-headers=Host:${host}`);
+                } else if (isSurgeUnsupportedTransport(transport)) {
+                    surgeProxy = unsupportedSurgeProxy(proxy, transport);
+                    break;
+                }
+                surgeProxy = parts.join(', ');
+                break;
+            }
             case 'trojan':
                 surgeProxy = `${proxy.tag} = trojan, ${proxy.server}, ${proxy.server_port}, password=${proxy.password}`;
                 if (proxy.tls?.server_name) {
@@ -106,9 +152,8 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                 }
                 if (proxy.transport?.type === 'ws') {
                     surgeProxy += `, ws=true, ws-path=${proxy.transport.path}`;
-                    if (proxy.transport.headers) {
-                        surgeProxy += `, ws-headers=Host:${proxy.transport.headers.host}`;
-                    }
+                    const host = wsHost(proxy.transport.headers);
+                    if (host) surgeProxy += `, ws-headers=Host:${host}`;
                 } else if (proxy.transport?.type === 'grpc') {
                     surgeProxy += `, grpc-service-name=${proxy.transport.service_name}`;
                 } else if (isSurgeUnsupportedTransport(proxy.transport)) {

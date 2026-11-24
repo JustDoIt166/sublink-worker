@@ -2,8 +2,12 @@ import http from 'http';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 
-export function startNodeHttpServer(app, { port = 8787, logger = console } = {}) {
-    const server = http.createServer(async (req, res) => {
+// Subscriptions are passed as a URL query parameter; a few hundred nodes
+// easily exceed Node's 16 KiB default request-line limit and get ECONNRESET.
+const MAX_HEADER_SIZE = 1024 * 1024;
+
+export function startNodeHttpServer(app, { port = 8787, logger = console, maxHeaderSize = MAX_HEADER_SIZE } = {}) {
+    const server = http.createServer({ maxHeaderSize }, async (req, res) => {
         try {
             const request = toRequest(req);
             const response = await app.fetch(request);
