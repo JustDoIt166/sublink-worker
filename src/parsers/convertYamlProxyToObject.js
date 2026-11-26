@@ -14,7 +14,7 @@ function xhttpTransportFromClashOpts(opts = {}) {
         delete headers.Host;
         delete headers.host;
     }
-    return buildXhttpTransport({ path: opts.path, host, mode: opts.mode, headers });
+    return buildXhttpTransport({ path: opts.path, host, mode: opts.mode, headers, options: opts });
 }
 
 export function convertYamlProxyToObject(p) {

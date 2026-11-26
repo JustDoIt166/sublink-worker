@@ -354,7 +354,72 @@ export function buildXhttpTransport(fields = {}) {
 	if (fields.headers && Object.keys(fields.headers).length > 0) {
 		transport.headers = fields.headers;
 	}
+	const options = normalizeXhttpOptions(fields.options || fields.extra);
+	if (Object.keys(options).length > 0) transport.options = options;
 	return transport;
+}
+
+const XHTTP_OPTION_KEYS = [
+	'no-grpc-header', 'x-padding-bytes', 'x-padding-obfs-mode', 'x-padding-key',
+	'x-padding-header', 'x-padding-placement', 'x-padding-method', 'uplink-http-method',
+	'session-placement', 'session-key', 'session-table', 'session-length', 'seq-placement',
+	'seq-key', 'uplink-data-placement', 'uplink-data-key', 'uplink-chunk-size',
+	'sc-max-each-post-bytes', 'sc-min-posts-interval-ms'
+];
+
+function mapXhttpReuseSettings(value) {
+	if (!value || typeof value !== 'object') return undefined;
+	const fields = {
+		maxConcurrency: 'max-concurrency',
+		maxConnections: 'max-connections',
+		cMaxReuseTimes: 'c-max-reuse-times',
+		hMaxRequestTimes: 'h-max-request-times',
+		hMaxReusableSecs: 'h-max-reusable-secs',
+		hKeepAlivePeriod: 'h-keep-alive-period'
+	};
+	const result = {};
+	for (const [source, target] of Object.entries(fields)) {
+		if (value[source] !== undefined) result[target] = value[source];
+		if (value[target] !== undefined) result[target] = value[target];
+	}
+	return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function mapXhttpDownloadSettings(value) {
+	if (!value || typeof value !== 'object') return undefined;
+	const xhttp = value.xhttpSettings || {};
+	const tls = value.tlsSettings || {};
+	const result = {
+		...(value.address !== undefined ? { server: value.address } : {}),
+		...(value.port !== undefined ? { port: value.port } : {}),
+		...(value.security !== undefined ? { tls: value.security !== 'none' } : {}),
+		...(tls.serverName !== undefined ? { servername: tls.serverName } : {}),
+		...(tls.fingerprint !== undefined ? { 'client-fingerprint': tls.fingerprint } : {}),
+		...(Array.isArray(tls.alpn) ? { alpn: tls.alpn } : {}),
+		...(xhttp.path !== undefined ? { path: xhttp.path } : {}),
+		...(xhttp.host !== undefined ? { host: xhttp.host } : {}),
+		...(xhttp.headers !== undefined ? { headers: xhttp.headers } : {}),
+	};
+	const reuse = mapXhttpReuseSettings(value.xmux || xhttp.xmux);
+	if (reuse) result['reuse-settings'] = reuse;
+	return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function normalizeXhttpOptions(value = {}) {
+	if (!value || typeof value !== 'object') {
+		if (typeof value !== 'string') return {};
+		try { value = JSON.parse(value); } catch { return {}; }
+	}
+	const result = {};
+	for (const key of XHTTP_OPTION_KEYS) {
+		if (value[key] !== undefined) result[key] = value[key];
+	}
+	if (value.xPaddingBytes !== undefined) result['x-padding-bytes'] = value.xPaddingBytes;
+	const reuse = mapXhttpReuseSettings(value.xmux || value['reuse-settings']);
+	if (reuse) result['reuse-settings'] = reuse;
+	const download = mapXhttpDownloadSettings(value.downloadSettings || value['download-settings']);
+	if (download) result['download-settings'] = download;
+	return result;
 }
 
 // Xray renamed `tcp` to `raw`, and links often omit `type` entirely; all of
@@ -373,7 +438,10 @@ export function createTransportConfig(params) {
 	const type = TRANSPORT_ALIASES[rawType] ?? rawType;
 
 	if (type === 'xhttp') {
-		return buildXhttpTransport(params);
+		return buildXhttpTransport({
+			...params,
+			extra: params.extra
+		});
 	}
 
 	const config = {

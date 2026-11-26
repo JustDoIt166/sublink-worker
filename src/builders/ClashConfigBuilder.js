@@ -67,6 +67,9 @@ function buildXhttpOpts(transport) {
     if (transport.headers && Object.keys(transport.headers).length > 0) {
         opts.headers = transport.headers;
     }
+    if (transport.options && typeof transport.options === 'object') {
+        Object.assign(opts, transport.options);
+    }
     return opts;
 }
 

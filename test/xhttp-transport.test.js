@@ -22,6 +22,12 @@ const XHTTP_LINK_WITH_QUERY =
     '?encryption=none&security=tls&sni=edge.example.com&fp=chrome' +
     '&type=xhttp&host=edge.example.com&path=%2Fuuid%2Fxhttp%3Fwk%3DJP&mode=stream-one#xhttp-wk';
 
+const XHTTP_LINK_WITH_EXTRA =
+    'vless://11111111-1111-1111-1111-111111111111@edge.example.com:443' +
+    '?encryption=none&security=tls&sni=edge.example.com&fp=chrome' +
+    '&type=xhttp&host=edge.example.com&path=%2Fuuid%2Fxhttp&mode=stream-up' +
+    '&extra=%7B%22downloadSettings%22%3A%7B%22address%22%3A%22download.example.com%22%2C%22port%22%3A443%2C%22security%22%3A%22tls%22%2C%22tlsSettings%22%3A%7B%22serverName%22%3A%22download.example.com%22%2C%22fingerprint%22%3A%22unsafe%22%2C%22alpn%22%3A%5B%22h2%22%5D%7D%2C%22xhttpSettings%22%3A%7B%22host%22%3A%22download.example.com%22%2C%22path%22%3A%22%2Fdownload%22%7D%7D%2C%22xPaddingBytes%22%3A%22100-1000%22%2C%22xmux%22%3A%7B%22hMaxRequestTimes%22%3A%22600-900%22%2C%22hMaxReusableSecs%22%3A%221800-3000%22%2C%22maxConnections%22%3A%222-4%22%7D%7D#xhttp-extra';
+
 describe('createTransportConfig: xhttp', () => {
     it('keeps xhttp as its own transport instead of folding it into http', () => {
         const transport = createTransportConfig({
@@ -79,6 +85,33 @@ describe('Clash output: xhttp', () => {
         const proxy = config.proxies.find(p => p.name === 'xhttp-wk');
 
         expect(proxy['xhttp-opts'].path).toBe('/uuid/xhttp?wk=JP');
+    });
+
+    it('maps Xray extra xhttp settings to mihomo options', async () => {
+        const config = await build(XHTTP_LINK_WITH_EXTRA);
+        const proxy = config.proxies.find(p => p.name === 'xhttp-extra');
+
+        expect(proxy['xhttp-opts']).toEqual({
+            path: '/uuid/xhttp',
+            mode: 'stream-up',
+            host: 'edge.example.com',
+            'x-padding-bytes': '100-1000',
+            'reuse-settings': {
+                'h-max-request-times': '600-900',
+                'h-max-reusable-secs': '1800-3000',
+                'max-connections': '2-4'
+            },
+            'download-settings': {
+                server: 'download.example.com',
+                port: 443,
+                tls: true,
+                servername: 'download.example.com',
+                'client-fingerprint': 'unsafe',
+                alpn: ['h2'],
+                path: '/download',
+                host: 'download.example.com'
+            }
+        });
     });
 });
 
