@@ -155,6 +155,21 @@ export const Form = (props) => {
     ))}
   </div>
 
+  <div x-show="selectedRules.length > 1" class="mt-5 rounded-lg border border-primary-100 dark:border-primary-900/40 bg-primary-50/50 dark:bg-primary-900/10 p-3">
+    <div class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">{t('ruleOrder')}</div>
+    <div class="space-y-2">
+      <template x-for="(ruleName, index) in selectedRules" x-bind:key="ruleName">
+        <div class="flex items-center justify-between rounded-md bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-700 dark:text-gray-300">
+          <span x-text="ruleName"></span>
+          <span class="flex gap-1">
+            <button type="button" x-on:click="moveRule(index, -1)" x-bind:disabled="index === 0" class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700" aria-label="上移">↑</button>
+            <button type="button" x-on:click="moveRule(index, 1)" x-bind:disabled="index === selectedRules.length - 1" class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700" aria-label="下移">↓</button>
+          </span>
+        </div>
+      </template>
+    </div>
+  </div>
+
           </div>
 
   {/* Custom Rules Component */ }

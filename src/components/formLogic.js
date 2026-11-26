@@ -189,8 +189,18 @@ export const formLogicFn = (t) => {
                 // PREDEFINED_RULE_SETS will be injected globally
                 const rules = window.PREDEFINED_RULE_SETS;
                 if (rules && rules[this.selectedPredefinedRule]) {
-                    this.selectedRules = rules[this.selectedPredefinedRule];
+                    this.selectedRules = [...rules[this.selectedPredefinedRule]];
                 }
+            },
+
+            moveRule(index, offset) {
+                const targetIndex = index + offset;
+                if (index < 0 || targetIndex < 0 || targetIndex >= this.selectedRules.length) return;
+                const reordered = [...this.selectedRules];
+                const [rule] = reordered.splice(index, 1);
+                reordered.splice(targetIndex, 0, rule);
+                this.selectedRules = reordered;
+                this.selectedPredefinedRule = 'custom';
             },
 
             getSubconverterUrl() {

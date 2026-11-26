@@ -31,40 +31,44 @@ function sanitizeRuleIds(values) {
 
 // Helper function to get outbounds based on selected rule names
 export function getOutbounds(selectedRuleNames) {
+	if (selectedRuleNames === 'all') {
+		selectedRuleNames = UNIFIED_RULES.map(rule => rule.name);
+	}
 	if (!selectedRuleNames || !Array.isArray(selectedRuleNames)) {
 		return [];
 	}
-	return UNIFIED_RULES
-		.filter(rule => selectedRuleNames.includes(rule.name))
-		.map(rule => rule.name);
+	const rulesByName = new Map(UNIFIED_RULES.map(rule => [rule.name, rule]));
+	return selectedRuleNames
+		.filter((name, index, names) => names.indexOf(name) === index && rulesByName.has(name))
+		.map(name => name);
 }
 
 // Helper function to generate rules based on selected rule names
 export function generateRules(selectedRules = [], customRules = []) {
 	if (typeof selectedRules === 'string' && PREDEFINED_RULE_SETS[selectedRules]) {
 		selectedRules = PREDEFINED_RULE_SETS[selectedRules];
+	} else if (selectedRules === 'all') {
+		selectedRules = UNIFIED_RULES.map(rule => rule.name);
 	}
 
-	if (!selectedRules || selectedRules.length === 0) {
+	if (!Array.isArray(selectedRules) || selectedRules.length === 0) {
 		selectedRules = PREDEFINED_RULE_SETS.minimal;
 	}
 
-	const rules = [];
+	const rulesByName = new Map(UNIFIED_RULES.map(rule => [rule.name, rule]));
+	const rules = selectedRules
+		.filter((name, index, names) => names.indexOf(name) === index)
+		.map(name => rulesByName.get(name))
+		.filter(Boolean)
+		.map(rule => ({
+			site_rules: rule.site_rules,
+			ip_rules: rule.ip_rules,
+			domain_suffix: rule?.domain_suffix,
+			ip_cidr: rule?.ip_cidr,
+			outbound: rule.name
+		}));
 
-	UNIFIED_RULES.forEach(rule => {
-		if (selectedRules.includes(rule.name)) {
-			rules.push({
-				site_rules: rule.site_rules,
-				ip_rules: rule.ip_rules,
-				domain_suffix: rule?.domain_suffix,
-				ip_cidr: rule?.ip_cidr,
-				outbound: rule.name
-			});
-		}
-	});
-
-	customRules.reverse();
-	customRules.forEach((rule) => {
+	[...customRules].reverse().forEach((rule) => {
 		rules.unshift({
 			site_rules: sanitizeRuleIds(rule.site),
 			ip_rules: sanitizeRuleIds(rule.ip),
@@ -83,9 +87,11 @@ export function generateRules(selectedRules = [], customRules = []) {
 export function generateRuleSets(selectedRules = [], customRules = []) {
 	if (typeof selectedRules === 'string' && PREDEFINED_RULE_SETS[selectedRules]) {
 		selectedRules = PREDEFINED_RULE_SETS[selectedRules];
+	} else if (selectedRules === 'all') {
+		selectedRules = UNIFIED_RULES.map(rule => rule.name);
 	}
 
-	if (!selectedRules || selectedRules.length === 0) {
+	if (!Array.isArray(selectedRules) || selectedRules.length === 0) {
 		selectedRules = PREDEFINED_RULE_SETS.minimal;
 	}
 
@@ -134,9 +140,11 @@ export function generateRuleSets(selectedRules = [], customRules = []) {
 export function generateClashRuleSets(selectedRules = [], customRules = [], useMrs = true) {
 	if (typeof selectedRules === 'string' && PREDEFINED_RULE_SETS[selectedRules]) {
 		selectedRules = PREDEFINED_RULE_SETS[selectedRules];
+	} else if (selectedRules === 'all') {
+		selectedRules = UNIFIED_RULES.map(rule => rule.name);
 	}
 
-	if (!selectedRules || selectedRules.length === 0) {
+	if (!Array.isArray(selectedRules) || selectedRules.length === 0) {
 		selectedRules = PREDEFINED_RULE_SETS.minimal;
 	}
 

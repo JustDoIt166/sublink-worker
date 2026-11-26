@@ -102,10 +102,14 @@ export const UNIFIED_RULES = [
 export const DIRECT_DEFAULT_RULES = new Set(['Private', 'Location:CN']);
 export const REJECT_ACTION_RULES = new Set(['Ad Block']);
 
+const DOMESTIC_FOREIGN_RULES = ['Location:CN', 'Non-China'];
+
 export const PREDEFINED_RULE_SETS = {
 	minimal: ['Location:CN', 'Private', 'Non-China'],
-	balanced: ['Location:CN', 'Private', 'Non-China', 'Github', 'Google', 'Youtube', 'AI Services', 'Telegram'],
-	comprehensive: UNIFIED_RULES.map(rule => rule.name)
+	balanced: ['Location:CN', 'Private', 'Github', 'Google', 'Youtube', 'AI Services', 'Telegram', 'Non-China'],
+	comprehensive: [...DOMESTIC_FOREIGN_RULES, ...UNIFIED_RULES
+		.map(rule => rule.name)
+		.filter(name => !DOMESTIC_FOREIGN_RULES.includes(name))]
 };
 
 // Generate SITE_RULE_SETS and IP_RULE_SETS from UNIFIED_RULES
