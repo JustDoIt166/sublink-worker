@@ -47,8 +47,8 @@ describe('Issue #334: rule-provider key collision fix', () => {
 
     // Site rules use plain key
     expect(config.rules).toContainEqual(expect.stringMatching(/^RULE-SET,google,.*谷歌/));
-    // IP rules use -ip suffixed key
-    expect(config.rules).toContainEqual(expect.stringMatching(/^RULE-SET,google-ip,.*谷歌.*no-resolve/));
+    // GeoIP rules use -ip suffixed key without no-resolve
+    expect(config.rules).toContainEqual(expect.stringMatching(/^RULE-SET,google-ip,.*谷歌.*$/));
     // Non-China should still work
     expect(config.rules).toContainEqual(expect.stringMatching(/^RULE-SET,geolocation-!cn,.*非中国/));
   });

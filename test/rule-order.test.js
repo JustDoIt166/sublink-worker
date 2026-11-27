@@ -39,4 +39,11 @@ describe('rule dispatch order', () => {
     );
     expect(rules.map(rule => rule.outbound)).toEqual(['Non-China', 'LAN', 'Location:CN']);
   });
+
+  it('does not append no-resolve to GeoIP rule sets', () => {
+    const output = emitClashRules([
+      { outbound: 'Cloudflare', ip_rules: ['cloudflare'] }
+    ], () => 'cf');
+    expect(output).toEqual(['RULE-SET,cloudflare-ip,cf']);
+  });
 });

@@ -19,7 +19,7 @@ export function emitClashRules(rules = [], translator) {
             if (site) results.push(`RULE-SET,${site},${outbound}`);
         });
         (rule.ip_rules || []).forEach(ip => {
-            if (ip) results.push(`RULE-SET,${ip}-ip,${outbound},no-resolve`);
+            if (ip) results.push(`RULE-SET,${ip}-ip,${outbound}`);
         });
         (rule.ip_cidr || []).forEach(cidr => {
             if (cidr) results.push(`IP-CIDR,${cidr},${outbound},no-resolve`);
