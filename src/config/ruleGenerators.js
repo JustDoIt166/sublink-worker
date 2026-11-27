@@ -44,7 +44,7 @@ export function getOutbounds(selectedRuleNames) {
 }
 
 // Helper function to generate rules based on selected rule names
-export function generateRules(selectedRules = [], customRules = []) {
+export function generateRules(selectedRules = [], customRules = [], ruleOrder = []) {
 	if (typeof selectedRules === 'string' && PREDEFINED_RULE_SETS[selectedRules]) {
 		selectedRules = PREDEFINED_RULE_SETS[selectedRules];
 	} else if (selectedRules === 'all') {
@@ -56,7 +56,7 @@ export function generateRules(selectedRules = [], customRules = []) {
 	}
 
 	const rulesByName = new Map(UNIFIED_RULES.map(rule => [rule.name, rule]));
-	const rules = selectedRules
+	const selectedEntries = selectedRules
 		.filter((name, index, names) => names.indexOf(name) === index)
 		.map(name => rulesByName.get(name))
 		.filter(Boolean)
@@ -68,8 +68,7 @@ export function generateRules(selectedRules = [], customRules = []) {
 			outbound: rule.name
 		}));
 
-	[...customRules].reverse().forEach((rule) => {
-		rules.unshift({
+	const customEntries = (Array.isArray(customRules) ? customRules : []).map((rule) => ({
 			site_rules: sanitizeRuleIds(rule.site),
 			ip_rules: sanitizeRuleIds(rule.ip),
 			domain_suffix: toStringArray(rule.domain_suffix),
@@ -78,10 +77,26 @@ export function generateRules(selectedRules = [], customRules = []) {
 			src_ip_cidr: toStringArray(rule.src_ip_cidr),
 			protocol: toStringArray(rule.protocol),
 			outbound: rule.name
-		});
-	});
+	}));
+	const defaultEntries = [...customEntries, ...selectedEntries];
+	if (!Array.isArray(ruleOrder) || ruleOrder.length === 0) return defaultEntries;
 
-	return rules;
+	const entriesByToken = new Map();
+	customEntries.forEach((entry, index) => entriesByToken.set(`custom:${index}`, entry));
+	selectedEntries.forEach(entry => entriesByToken.set(`rule:${entry.outbound}`, entry));
+	const ordered = [];
+	const used = new Set();
+	ruleOrder.forEach(token => {
+		const entry = entriesByToken.get(token);
+		if (entry && !used.has(entry)) {
+			ordered.push(entry);
+			used.add(entry);
+		}
+	});
+	defaultEntries.forEach(entry => {
+		if (!used.has(entry)) ordered.push(entry);
+	});
+	return ordered;
 }
 
 export function generateRuleSets(selectedRules = [], customRules = []) {

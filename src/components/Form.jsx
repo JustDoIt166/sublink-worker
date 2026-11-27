@@ -46,7 +46,7 @@ export const Form = (props) => {
   `;
 
   return (
-    <div x-data="formData()" x-init="init()" class="max-w-4xl mx-auto">
+    <div x-data="formData()" x-init="init()" {...{'x-on:custom-rules-updated.window': 'customRules = $event.detail.rules; syncRuleOrder()'}} class="max-w-4xl mx-auto">
       <form {...{'x-on:submit.prevent': 'submitForm'}} class="space-y-8">
 
       {/* Input Section */}
@@ -145,7 +145,7 @@ export const Form = (props) => {
           type="checkbox"
           value={rule.name}
           x-model="selectedRules" 
-                    x-on:change="selectedPredefinedRule = 'custom'"
+                    x-on:change="selectedPredefinedRule = 'custom'; syncRuleOrder()"
         class="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500 dark:bg-gray-700 dark:border-gray-600"
                   />
         <span class="ml-3 text-sm font-medium text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white transition-colors">
@@ -155,15 +155,15 @@ export const Form = (props) => {
     ))}
   </div>
 
-  <div x-show="selectedRules.length > 1" class="mt-5 rounded-lg border border-primary-100 dark:border-primary-900/40 bg-primary-50/50 dark:bg-primary-900/10 p-3">
+  <div x-show="ruleOrder.length > 1" class="mt-5 rounded-lg border border-primary-100 dark:border-primary-900/40 bg-primary-50/50 dark:bg-primary-900/10 p-3">
     <div class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">{t('ruleOrder')}</div>
     <div class="space-y-2">
-      <template x-for="(ruleName, index) in selectedRules" x-bind:key="ruleName">
+      <template x-for="(token, index) in ruleOrder" x-bind:key="token">
         <div class="flex items-center justify-between rounded-md bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-700 dark:text-gray-300">
-          <span x-text="ruleName"></span>
+          <span x-text="displayRuleToken(token)"></span>
           <span class="flex gap-1">
             <button type="button" x-on:click="moveRule(index, -1)" x-bind:disabled="index === 0" class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700" aria-label="上移">↑</button>
-            <button type="button" x-on:click="moveRule(index, 1)" x-bind:disabled="index === selectedRules.length - 1" class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700" aria-label="下移">↓</button>
+            <button type="button" x-on:click="moveRule(index, 1)" x-bind:disabled="index === ruleOrder.length - 1" class="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30 dark:hover:bg-gray-700" aria-label="下移">↓</button>
           </span>
         </div>
       </template>

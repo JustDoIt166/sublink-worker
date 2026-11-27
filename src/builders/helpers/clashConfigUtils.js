@@ -4,53 +4,27 @@ export function emitClashRules(rules = [], translator) {
     }
     const results = [];
 
-    rules
-        .filter(rule => Array.isArray(rule.src_ip_cidr) && rule.src_ip_cidr.length > 0)
-        .forEach(rule => {
-            rule.src_ip_cidr.forEach(cidr => {
-                if (!cidr) return;
-                results.push(`SRC-IP-CIDR,${cidr},${translator('outboundNames.' + rule.outbound)}`);
-            });
+    rules.forEach(rule => {
+        const outbound = translator('outboundNames.' + rule.outbound);
+        (rule.src_ip_cidr || []).forEach(cidr => {
+            if (cidr) results.push(`SRC-IP-CIDR,${cidr},${outbound}`);
         });
-    rules
-        .filter(rule => Array.isArray(rule.domain_suffix) && rule.domain_suffix.length > 0)
-        .forEach(rule => {
-            rule.domain_suffix.forEach(suffix => {
-                results.push(`DOMAIN-SUFFIX,${suffix},${translator('outboundNames.' + rule.outbound)}`);
-            });
+        (rule.domain_suffix || []).forEach(suffix => {
+            if (suffix) results.push(`DOMAIN-SUFFIX,${suffix},${outbound}`);
         });
-
-    rules
-        .filter(rule => Array.isArray(rule.domain_keyword) && rule.domain_keyword.length > 0)
-        .forEach(rule => {
-            rule.domain_keyword.forEach(keyword => {
-                results.push(`DOMAIN-KEYWORD,${keyword},${translator('outboundNames.' + rule.outbound)}`);
-            });
+        (rule.domain_keyword || []).forEach(keyword => {
+            if (keyword) results.push(`DOMAIN-KEYWORD,${keyword},${outbound}`);
         });
-
-    rules
-        .filter(rule => Array.isArray(rule.site_rules) && rule.site_rules[0])
-        .forEach(rule => {
-            rule.site_rules.forEach(site => {
-                results.push(`RULE-SET,${site},${translator('outboundNames.' + rule.outbound)}`);
-            });
+        (rule.site_rules || []).forEach(site => {
+            if (site) results.push(`RULE-SET,${site},${outbound}`);
         });
-
-    rules
-        .filter(rule => Array.isArray(rule.ip_rules) && rule.ip_rules[0])
-        .forEach(rule => {
-            rule.ip_rules.forEach(ip => {
-                results.push(`RULE-SET,${ip}-ip,${translator('outboundNames.' + rule.outbound)},no-resolve`);
-            });
+        (rule.ip_rules || []).forEach(ip => {
+            if (ip) results.push(`RULE-SET,${ip}-ip,${outbound},no-resolve`);
         });
-
-    rules
-        .filter(rule => Array.isArray(rule.ip_cidr) && rule.ip_cidr.length > 0)
-        .forEach(rule => {
-            rule.ip_cidr.forEach(cidr => {
-                results.push(`IP-CIDR,${cidr},${translator('outboundNames.' + rule.outbound)},no-resolve`);
-            });
+        (rule.ip_cidr || []).forEach(cidr => {
+            if (cidr) results.push(`IP-CIDR,${cidr},${outbound},no-resolve`);
         });
+    });
 
     return results;
 }

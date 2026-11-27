@@ -24,11 +24,12 @@ function wsHost(headers) {
 }
 
 export class SurgeConfigBuilder extends BaseConfigBuilder {
-    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry, includeAutoSelect = true) {
+    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry, includeAutoSelect = true, ruleOrder = []) {
         const resolvedBaseConfig = baseConfig ?? SURGE_CONFIG;
         super(inputString, resolvedBaseConfig, lang, userAgent, groupByCountry, includeAutoSelect);
         this.selectedRules = selectedRules;
         this.customRules = customRules;
+        this.ruleOrder = ruleOrder;
         this.subscriptionUrl = null;
         this.countryGroupNames = [];
         this.manualGroupName = null;
@@ -435,7 +436,7 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
     }
 
     formatConfig() {
-        const rules = generateRules(this.selectedRules, this.customRules);
+        const rules = generateRules(this.selectedRules, this.customRules, this.ruleOrder);
         let finalConfig = [];
 
         if (this.subscriptionUrl) {
@@ -482,8 +483,8 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         // Rule-Set & Domain Rules & IP Rules:  To reduce DNS leaks and unnecessary DNS queries,
         // domain & non-IP rules must precede IP rules
 
-        rules.filter(rule => Array.isArray(rule.src_ip_cidr) && rule.src_ip_cidr.length > 0).map(rule => {
-            rule.src_ip_cidr.forEach(cidr => {
+        rules.forEach(rule => {
+            if (Array.isArray(rule.src_ip_cidr) && rule.src_ip_cidr.length > 0) rule.src_ip_cidr.forEach(cidr => {
                 const value = typeof cidr === 'string' ? cidr.trim() : cidr;
                 if (!value) return;
 
@@ -499,34 +500,19 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                     finalConfig.push(`# SRC-IP-CIDR not supported by Surge, skipped: ${safeValue}`);
                 }
             });
-        });
-
-        rules.filter(rule => !!rule.domain_suffix).map(rule => {
-            rule.domain_suffix.forEach(suffix => {
+            if (rule.domain_suffix) rule.domain_suffix.forEach(suffix => {
                 finalConfig.push(`DOMAIN-SUFFIX,${suffix},${this.t('outboundNames.' + rule.outbound)}`);
             });
-        });
-
-        rules.filter(rule => !!rule.domain_keyword).map(rule => {
-            rule.domain_keyword.forEach(keyword => {
+            if (rule.domain_keyword) rule.domain_keyword.forEach(keyword => {
                 finalConfig.push(`DOMAIN-KEYWORD,${keyword},${this.t('outboundNames.' + rule.outbound)}`);
             });
-        });
-
-        rules.filter(rule => rule.site_rules[0] !== '').map(rule => {
-            rule.site_rules.forEach(site => {
+            (rule.site_rules || []).filter(site => site).forEach(site => {
                 finalConfig.push(`RULE-SET,${SURGE_SITE_RULE_SET_BASEURL}${site}.conf,${this.t('outboundNames.' + rule.outbound)}`);
             });
-        });
-
-        rules.filter(rule => rule.ip_rules[0] !== '').map(rule => {
-            rule.ip_rules.forEach(ip => {
+            (rule.ip_rules || []).filter(ip => ip).forEach(ip => {
                 finalConfig.push(`RULE-SET,${SURGE_IP_RULE_SET_BASEURL}${ip}.txt,${this.t('outboundNames.' + rule.outbound)},no-resolve`);
             });
-        });
-
-        rules.filter(rule => !!rule.ip_cidr).map(rule => {
-            rule.ip_cidr.forEach(cidr => {
+            if (rule.ip_cidr) rule.ip_cidr.forEach(cidr => {
                 finalConfig.push(`IP-CIDR,${cidr},${this.t('outboundNames.' + rule.outbound)},no-resolve`);
             });
         });

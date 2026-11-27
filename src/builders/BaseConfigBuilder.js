@@ -462,7 +462,7 @@ export class BaseConfigBuilder {
     }
 
     generateRules() {
-        return generateRules(this.selectedRules, this.customRules);
+        return generateRules(this.selectedRules, this.customRules, this.ruleOrder);
     }
 
     formatConfig() {

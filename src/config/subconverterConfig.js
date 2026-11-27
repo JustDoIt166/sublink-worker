@@ -37,16 +37,14 @@ function buildCountryGroupRefs(countryGroupNames) {
  * @param {boolean} options.groupByCountry - Whether to group proxies by country
  * @returns {string} INI format config string
  */
-export function generateSubconverterConfig({ selectedRules = [], customRules = [], lang = 'zh-CN', includeAutoSelect = true, groupByCountry = false } = {}) {
+export function generateSubconverterConfig({ selectedRules = [], customRules = [], ruleOrder = [], lang = 'zh-CN', includeAutoSelect = true, groupByCountry = false } = {}) {
 	const t = createTranslator(lang);
-	const rules = generateRules(selectedRules, customRules);
+	const rules = generateRules(selectedRules, customRules, ruleOrder);
 
 	const lines = ['[custom]'];
 
 	// --- Ruleset lines ---
-	// Domain-type rules first, then IP-type rules (reduces DNS leaks, same as SurgeConfigBuilder)
-
-	// Source-IP rules first (highest priority, no DNS needed)
+	// Keep every selected rule's entries together so the selected rule order is preserved.
 	rules.forEach(rule => {
 		const groupName = t(`outboundNames.${rule.outbound}`);
 
@@ -55,11 +53,6 @@ export function generateSubconverterConfig({ selectedRules = [], customRules = [
 				if (cidr) lines.push(`ruleset=${groupName},[]SRC-IP-CIDR,${cidr}`);
 			});
 		}
-	});
-
-	// First pass: domain-type rules (DOMAIN-SUFFIX, DOMAIN-KEYWORD, GEOSITE)
-	rules.forEach(rule => {
-		const groupName = t(`outboundNames.${rule.outbound}`);
 
 		if (rule.domain_suffix) {
 			rule.domain_suffix.forEach(suffix => {
@@ -76,11 +69,6 @@ export function generateSubconverterConfig({ selectedRules = [], customRules = [
 				if (site) lines.push(`ruleset=${groupName},[]GEOSITE,${site}`);
 			});
 		}
-	});
-
-	// Second pass: IP-type rules (GEOIP, IP-CIDR)
-	rules.forEach(rule => {
-		const groupName = t(`outboundNames.${rule.outbound}`);
 
 		if (rule.ip_rules) {
 			rule.ip_rules.forEach(ip => {

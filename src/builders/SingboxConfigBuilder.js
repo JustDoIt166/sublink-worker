@@ -48,12 +48,13 @@ function isDirectDnsServer(server, outbounds = []) {
 }
 
 export class SingboxConfigBuilder extends BaseConfigBuilder {
-    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, includeAutoSelect = true) {
+    constructor(inputString, selectedRules, customRules, baseConfig, lang, userAgent, groupByCountry = false, enableClashUI = false, externalController, externalUiDownloadUrl, includeAutoSelect = true, ruleOrder = []) {
         const resolvedBaseConfig = baseConfig ?? SING_BOX_CONFIG;
         super(inputString, resolvedBaseConfig, lang, userAgent, groupByCountry, includeAutoSelect);
 
         this.selectedRules = selectedRules;
         this.customRules = customRules;
+        this.ruleOrder = ruleOrder;
         this.countryGroupNames = [];
         this.manualGroupName = null;
         this.enableClashUI = enableClashUI;
@@ -628,7 +629,7 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
     }
 
     formatConfig() {
-        const rules = generateRules(this.selectedRules, this.customRules);
+        const rules = generateRules(this.selectedRules, this.customRules, this.ruleOrder);
         const { site_rule_sets, ip_rule_sets } = generateRuleSets(this.selectedRules, this.customRules);
 
         // A subscription-supplied route may drop these fields entirely.
@@ -674,50 +675,46 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
             return false;
         };
 
-        rules.filter(rule => Array.isArray(rule.src_ip_cidr) && rule.src_ip_cidr.length > 0).map(rule => {
-            this.config.route.rules.push(attachProtocolIfNeeded({
-                source_ip_cidr: rule.src_ip_cidr,
-                ...this.buildRouteTarget(rule)
-            }, rule));
-        });
+        rules.forEach(rule => {
+            if (Array.isArray(rule.src_ip_cidr) && rule.src_ip_cidr.length > 0) {
+                this.config.route.rules.push(attachProtocolIfNeeded({
+                    source_ip_cidr: rule.src_ip_cidr,
+                    ...this.buildRouteTarget(rule)
+                }, rule));
+            }
 
-        rules.filter(rule => hasMatchValues(rule.domain_suffix) || hasMatchValues(rule.domain_keyword)).map(rule => {
-            const entry = {
-                ...this.buildRouteTarget(rule)
-            };
+            if (hasMatchValues(rule.domain_suffix) || hasMatchValues(rule.domain_keyword)) {
+                const entry = { ...this.buildRouteTarget(rule) };
+                if (hasMatchValues(rule.domain_suffix)) entry.domain_suffix = rule.domain_suffix;
+                if (hasMatchValues(rule.domain_keyword)) entry.domain_keyword = rule.domain_keyword;
+                this.config.route.rules.push(attachProtocolIfNeeded(entry, rule));
+            }
 
-            if (hasMatchValues(rule.domain_suffix)) entry.domain_suffix = rule.domain_suffix;
-            if (hasMatchValues(rule.domain_keyword)) entry.domain_keyword = rule.domain_keyword;
+            const siteRules = (rule.site_rules || []).filter(site => site);
+            if (siteRules.length > 0) {
+                this.config.route.rules.push(attachProtocolIfNeeded({
+                    rule_set: siteRules,
+                    ...this.buildRouteTarget(rule)
+                }, rule));
+            }
 
-            this.config.route.rules.push(attachProtocolIfNeeded(entry, rule));
-        });
+            const ipRules = (rule.ip_rules || [])
+                .map(ip => ip.trim())
+                .filter(ip => ip !== '')
+                .map(ip => `${ip}-ip`);
+            if (ipRules.length > 0) {
+                this.config.route.rules.push(attachProtocolIfNeeded({
+                    rule_set: ipRules,
+                    ...this.buildRouteTarget(rule)
+                }, rule));
+            }
 
-        rules.filter(rule => Array.isArray(rule.site_rules) && rule.site_rules.length > 0 && rule.site_rules[0] !== '').map(rule => {
-            this.config.route.rules.push(attachProtocolIfNeeded({
-                rule_set: [
-                    ...(rule.site_rules.length > 0 && rule.site_rules[0] !== '' ? rule.site_rules : []),
-                ],
-                ...this.buildRouteTarget(rule)
-            }, rule));
-        });
-
-        rules.filter(rule => Array.isArray(rule.ip_rules) && rule.ip_rules.length > 0 && rule.ip_rules[0] !== '').map(rule => {
-            this.config.route.rules.push(attachProtocolIfNeeded({
-                rule_set: [
-                    ...(rule.ip_rules
-                        .map(ip => ip.trim())
-                        .filter(ip => ip !== '')
-                        .map(ip => `${ip}-ip`))
-                ],
-                ...this.buildRouteTarget(rule)
-            }, rule));
-        });
-
-        rules.filter(rule => hasMatchValues(rule.ip_cidr)).map(rule => {
-            this.config.route.rules.push(attachProtocolIfNeeded({
-                ip_cidr: rule.ip_cidr,
-                ...this.buildRouteTarget(rule)
-            }, rule));
+            if (hasMatchValues(rule.ip_cidr)) {
+                this.config.route.rules.push(attachProtocolIfNeeded({
+                    ip_cidr: rule.ip_cidr,
+                    ...this.buildRouteTarget(rule)
+                }, rule));
+            }
         });
 
         // Match DNS inbound directly so DNS hijack does not depend on sniffing.

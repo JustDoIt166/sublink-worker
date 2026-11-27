@@ -261,6 +261,7 @@ export const CustomRules = (props) => {
                 if (this.mode === 'form') {
                   this.jsonContent = JSON.stringify(value, null, 2);
                 }
+                this.$dispatch('custom-rules-updated', { rules: value });
               });
 
               // Watch for changes in JSON content to update rules

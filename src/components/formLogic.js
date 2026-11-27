@@ -81,6 +81,8 @@ export const formLogicFn = (t) => {
                 ua: false          // User Agent
             },
             selectedRules: [],
+            customRules: [],
+            ruleOrder: [],
             selectedPredefinedRule: 'balanced',
             subconverterCopied: false,
             groupByCountry: false,
@@ -190,17 +192,36 @@ export const formLogicFn = (t) => {
                 const rules = window.PREDEFINED_RULE_SETS;
                 if (rules && rules[this.selectedPredefinedRule]) {
                     this.selectedRules = [...rules[this.selectedPredefinedRule]];
+                    this.syncRuleOrder();
                 }
             },
 
             moveRule(index, offset) {
                 const targetIndex = index + offset;
-                if (index < 0 || targetIndex < 0 || targetIndex >= this.selectedRules.length) return;
-                const reordered = [...this.selectedRules];
+                if (index < 0 || targetIndex < 0 || targetIndex >= this.ruleOrder.length) return;
+                const reordered = [...this.ruleOrder];
                 const [rule] = reordered.splice(index, 1);
                 reordered.splice(targetIndex, 0, rule);
-                this.selectedRules = reordered;
+                this.ruleOrder = reordered;
                 this.selectedPredefinedRule = 'custom';
+            },
+
+            syncRuleOrder() {
+                const available = [
+                    ...this.selectedRules.map(name => `rule:${name}`),
+                    ...this.customRules.map((_, index) => `custom:${index}`)
+                ];
+                const availableSet = new Set(available);
+                this.ruleOrder = [
+                    ...this.ruleOrder.filter(token => availableSet.has(token)),
+                    ...available.filter(token => !this.ruleOrder.includes(token))
+                ];
+            },
+
+            displayRuleToken(token) {
+                if (token.startsWith('rule:')) return token.slice(5);
+                const index = Number(token.slice(7));
+                return this.customRules[index]?.name || `Custom ${index + 1}`;
             },
 
             getSubconverterUrl() {
@@ -218,9 +239,12 @@ export const formLogicFn = (t) => {
                 try {
                     const customRulesInput = document.querySelector('input[name="customRules"]');
                     const customRules = customRulesInput && customRulesInput.value ? JSON.parse(customRulesInput.value) : [];
+                    this.customRules = Array.isArray(customRules) ? customRules : [];
+                    this.syncRuleOrder();
                     if (Array.isArray(customRules) && customRules.length > 0) {
                         params.append('customRules', JSON.stringify(customRules));
                     }
+                    params.append('ruleOrder', JSON.stringify(this.ruleOrder));
                 } catch { }
 
                 if (!this.includeAutoSelect) {
@@ -387,6 +411,7 @@ export const formLogicFn = (t) => {
                     params.append('ua', this.customUA);
                     params.append('selectedRules', JSON.stringify(this.selectedRules));
                     params.append('customRules', JSON.stringify(customRules));
+                    params.append('ruleOrder', JSON.stringify(this.ruleOrder));
 
                     if (this.groupByCountry) params.append('group_by_country', 'true');
                     if (!this.includeAutoSelect) params.append('include_auto_select', 'false');
@@ -625,6 +650,17 @@ export const formLogicFn = (t) => {
                         console.warn('Failed to parse customRules:', e);
                     }
                 }
+
+                const ruleOrder = params.get('ruleOrder');
+                if (ruleOrder) {
+                    try {
+                        const parsed = JSON.parse(ruleOrder);
+                        if (Array.isArray(parsed)) this.ruleOrder = parsed;
+                    } catch (e) {
+                        console.warn('Failed to parse ruleOrder:', e);
+                    }
+                }
+                this.syncRuleOrder();
 
                 // Extract other parameters
                 this.groupByCountry = params.get('group_by_country') === 'true';
