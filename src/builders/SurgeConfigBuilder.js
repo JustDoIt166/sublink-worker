@@ -66,6 +66,14 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         return proxy.split('=')[0].trim();
     }
 
+    applyProxyChain(target, upstream) {
+        this.config.proxies = (this.config.proxies || []).map(proxy => {
+            if (typeof proxy !== 'string' || this.getProxyName(proxy) !== target) return proxy;
+            const withoutExisting = proxy.replace(/,\s*underlying-proxy=[^,]*/g, '');
+            return `${withoutExisting}, underlying-proxy=${upstream}`;
+        });
+    }
+
     convertProxy(proxy) {
         let surgeProxy;
         switch (proxy.type) {

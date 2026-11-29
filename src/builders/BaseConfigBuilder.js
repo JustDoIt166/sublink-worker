@@ -2,6 +2,8 @@ import { ProxyParser } from '../parsers/index.js';
 import { createStableProviderName, deepCopy, tryDecodeSubscriptionLines, decodeBase64 } from '../utils.js';
 import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
+import { parseProxyChains, createProxyChainEdges } from './helpers/proxyChain.js';
+import { InvalidPayloadError } from '../services/errors.js';
 
 export class BaseConfigBuilder {
     constructor(inputString, baseConfig, lang, userAgent, groupByCountry = false, includeAutoSelect = true) {
@@ -18,13 +20,46 @@ export class BaseConfigBuilder {
         this.providerNodeNames = [];  // node names from provider subscriptions, for country enumeration only
         this.autoProviderDescriptors = undefined;
         this.subscriptionUserinfo = undefined;
+        this.proxyChainInput = undefined;
+        this.proxyChainEdges = new Map();
+    }
+
+    setProxyChain(value) {
+        this.proxyChainInput = value;
+        return this;
     }
 
     async build() {
         const customItems = await this.parseCustomItems();
+        try {
+            const names = customItems.map(item => item?.tag ?? item?.name).filter(Boolean);
+            const inheritedChains = customItems
+                .filter(item => item?.detour || item?.dialerProxy || item?.underlyingProxy)
+                .map(item => [item.detour || item.dialerProxy || item.underlyingProxy, item.tag ?? item.name]);
+            const requestedChains = this.proxyChainInput != null && this.proxyChainInput !== ''
+                ? parseProxyChains(this.proxyChainInput)
+                : [];
+            const requestedTargets = new Set(requestedChains.flatMap(chain => chain.slice(1)));
+            const retainedInherited = inheritedChains.filter(chain => !requestedTargets.has(chain[1]));
+            this.proxyChainEdges = createProxyChainEdges([...retainedInherited, ...requestedChains], names);
+        } catch (error) {
+            throw new InvalidPayloadError(error.message);
+        }
         this.addCustomItems(customItems);
+        this.applyProxyChains();
         this.addSelectors();
         return this.formatConfig();
+    }
+
+    applyProxyChains() {
+        if (this.proxyChainEdges.size === 0) return;
+        for (const [target, upstream] of this.proxyChainEdges) {
+            this.applyProxyChain(target, upstream);
+        }
+    }
+
+    applyProxyChain() {
+        throw new Error('applyProxyChain must be implemented in child class');
     }
 
     async parseCustomItems() {

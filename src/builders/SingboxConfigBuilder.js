@@ -127,6 +127,11 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
         return proxy.tag;
     }
 
+    applyProxyChain(target, upstream) {
+        const outbound = (this.config.outbounds || []).find(item => item?.tag === target);
+        if (outbound) outbound.detour = upstream;
+    }
+
     convertProxy(proxy) {
         // sing-box has no VLESS encryption option and the server rejects clients
         // without it, so emitting the node would only add a dead outbound.

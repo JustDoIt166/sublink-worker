@@ -129,7 +129,10 @@ export function parseClashYaml(content) {
         const parsed = yaml.load(content);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.proxies)) {
             const proxies = parsed.proxies
-                .map(p => convertYamlProxyToObject(p))
+                .map(p => {
+                    const proxy = convertYamlProxyToObject(p);
+                    return proxy && p['dialer-proxy'] ? { ...proxy, detour: p['dialer-proxy'] } : proxy;
+                })
                 .filter(p => p != null);
             if (proxies.length > 0) {
                 const configOverrides = deepCopy(parsed);

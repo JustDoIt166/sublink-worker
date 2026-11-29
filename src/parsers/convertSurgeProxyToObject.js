@@ -111,7 +111,8 @@ export function convertSurgeProxyToObject(line) {
                 method: params['encrypt-method'] || params.method || params.cipher,
                 password: params.password,
                 network: 'tcp',
-                tcp_fast_open: parseBool(params.tfo || params['tcp-fast-open'])
+                tcp_fast_open: parseBool(params.tfo || params['tcp-fast-open']),
+                detour: params['underlying-proxy']
             };
 
         case 'vmess':
@@ -126,7 +127,8 @@ export function convertSurgeProxyToObject(line) {
                 network: 'tcp',
                 tcp_fast_open: parseBool(params.tfo || params['tcp-fast-open']),
                 tls: buildTls(),
-                transport: buildTransport()
+                transport: buildTransport(),
+                detour: params['underlying-proxy']
             };
 
         case 'trojan':
@@ -144,7 +146,8 @@ export function convertSurgeProxyToObject(line) {
                     insecure: parseBool(params['skip-cert-verify']),
                     alpn: params.alpn ? params.alpn.split(',').map(a => a.trim()) : undefined
                 },
-                transport: buildTransport()
+                transport: buildTransport(),
+                detour: params['underlying-proxy']
             };
 
         case 'tuic':
@@ -162,7 +165,8 @@ export function convertSurgeProxyToObject(line) {
                     server_name: params.sni || params['server-name'] || server,
                     insecure: parseBool(params['skip-cert-verify']),
                     alpn: params.alpn ? params.alpn.split(',').map(a => a.trim()) : undefined
-                }
+                },
+                detour: params['underlying-proxy']
             };
 
         case 'hysteria2':
@@ -182,7 +186,8 @@ export function convertSurgeProxyToObject(line) {
                 obfs: params['obfs-password'] ? {
                     type: params.obfs || 'salamander',
                     password: params['obfs-password']
-                } : undefined
+                } : undefined,
+                detour: params['underlying-proxy']
             };
 
         case 'http':

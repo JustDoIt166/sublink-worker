@@ -155,6 +155,11 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
         return proxy.name;
     }
 
+    applyProxyChain(target, upstream) {
+        const proxy = (this.config.proxies || []).find(item => item?.name === target);
+        if (proxy) proxy['dialer-proxy'] = upstream;
+    }
+
     convertProxy(proxy) {
         switch (proxy.type) {
             case 'shadowsocks':
