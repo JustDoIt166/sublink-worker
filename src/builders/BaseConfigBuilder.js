@@ -22,6 +22,7 @@ export class BaseConfigBuilder {
         this.subscriptionUserinfo = undefined;
         this.proxyChainInput = undefined;
         this.proxyChainEdges = new Map();
+        this.proxyGroupsInput = undefined;
     }
 
     setProxyChain(value) {
@@ -29,9 +30,28 @@ export class BaseConfigBuilder {
         return this;
     }
 
+    setProxyGroups(value) {
+        this.proxyGroupsInput = value;
+        return this;
+    }
+
     async build() {
         const customItems = await this.parseCustomItems();
         try {
+            if (this.proxyGroupsInput != null && this.proxyGroupsInput !== '') {
+                const parsedGroups = typeof this.proxyGroupsInput === 'string'
+                    ? JSON.parse(this.proxyGroupsInput)
+                    : this.proxyGroupsInput;
+                if (!Array.isArray(parsedGroups)) throw new Error('proxy_groups must be a JSON array');
+                const groups = parsedGroups.filter(group => group && typeof group === 'object');
+                if (groups.some(group => typeof group.name !== 'string' || !group.name.trim())) {
+                    throw new Error('proxy_groups contains a group without a name');
+                }
+                this.pendingUserProxyGroups = [
+                    ...(this.pendingUserProxyGroups || []),
+                    ...deepCopy(groups)
+                ];
+            }
             const names = customItems.map(item => item?.tag ?? item?.name).filter(Boolean);
             const inheritedChains = customItems
                 .filter(item => item?.detour || item?.dialerProxy || item?.underlyingProxy)

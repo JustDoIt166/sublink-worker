@@ -341,3 +341,13 @@ npm run build
 6. `/xray` 的暂不支持行为有文档说明。
 7. 新增测试通过，完整 Vitest 和构建命令通过。
 8. `CF-Workers-SUB` 只传递链路参数，不复制核心逻辑。
+
+## 节点分组扩展
+
+调用层使用 `proxy_groups` 传递用户自定义分组，格式复用 Clash 的 `proxy-groups` 对象：
+
+```json
+[{"name":"流媒体","type":"select","proxies":["香港01","美国02"]}]
+```
+
+三个 Builder 分别输出 Sing-box 的 selector、Mihomo 的 proxy-group 和 Surge 的 `[Proxy Group]`。成员引用使用清洗和重命名后的最终节点名。Xray 透传接口忽略该参数。

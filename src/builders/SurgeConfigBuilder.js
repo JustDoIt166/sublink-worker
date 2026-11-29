@@ -74,6 +74,31 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         });
     }
 
+    mergeUserProxyGroups(userGroups) {
+        if (!Array.isArray(userGroups)) return;
+        const validRefs = new Set(['DIRECT', ...this.getProxyList()]);
+        const existingNames = new Set((this.config['proxy-groups'] || [])
+            .map(group => this.getGroupName(group))
+            .filter(Boolean));
+        this.config['proxy-groups'] = this.config['proxy-groups'] || [];
+
+        userGroups.forEach(group => {
+            if (!group?.name || existingNames.has(group.name)) return;
+            const members = Array.isArray(group.proxies)
+                ? group.proxies.filter(member => validRefs.has(member))
+                : [];
+            if (members.length === 0) return;
+            const type = group.type === 'url-test' ? 'url-test' : 'select';
+            const options = members.join(', ');
+            let line = `${group.name} = ${type}, ${options}`;
+            if (type === 'url-test') {
+                line += `, url=${group.url || 'http://www.gstatic.com/generate_204'}, interval=${group.interval || 300}`;
+            }
+            this.config['proxy-groups'].push(line);
+            existingNames.add(group.name);
+        });
+    }
+
     convertProxy(proxy) {
         let surgeProxy;
         switch (proxy.type) {

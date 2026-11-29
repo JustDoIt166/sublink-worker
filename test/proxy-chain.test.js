@@ -44,6 +44,24 @@ describe('proxy chains', () => {
         expect(builder.config.outbounds.find(o => o.tag === 'Exit').detour).toBe('Entry');
     });
 
+    it('adds requested node groups to every supported output', async () => {
+        const groups = JSON.stringify([{ name: '我的出口', type: 'select', proxies: ['Entry', 'Exit'] }]);
+
+        const singbox = new SingboxConfigBuilder(INPUT, 'minimal', [], null, 'zh-CN', 'test');
+        singbox.setProxyGroups(groups);
+        await singbox.build();
+        expect(singbox.config.outbounds.find(o => o.tag === '我的出口').outbounds).toEqual(['Entry', 'Exit']);
+
+        const clash = new ClashConfigBuilder(INPUT, 'minimal', [], null, 'zh-CN', 'mihomo');
+        clash.setProxyGroups(groups);
+        const clashConfig = yaml.load(await clash.build());
+        expect(clashConfig['proxy-groups'].find(g => g.name === '我的出口').proxies).toEqual(['Entry', 'Exit']);
+
+        const surge = new SurgeConfigBuilder(INPUT, 'minimal', [], null, 'zh-CN', 'surge');
+        surge.setProxyGroups(groups);
+        expect(await surge.build()).toContain('我的出口 = select, Entry, Exit');
+    });
+
     it('rejects unknown nodes and cycles', async () => {
         const unknown = new SingboxConfigBuilder(INPUT, 'minimal', [], null, 'zh-CN', 'test');
         unknown.setProxyChain('Entry,Missing');

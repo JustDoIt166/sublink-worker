@@ -112,6 +112,7 @@ export function createApp(bindings = {}) {
                 ruleOrder
             );
             builder.setProxyChain(c.req.query('proxy_chain'));
+            builder.setProxyGroups(c.req.query('proxy_groups'));
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             if (userinfo) {
@@ -163,6 +164,7 @@ export function createApp(bindings = {}) {
                 ruleOrder
             );
             builder.setProxyChain(c.req.query('proxy_chain'));
+            builder.setProxyGroups(c.req.query('proxy_groups'));
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             const headers = { 'Content-Type': 'text/yaml; charset=utf-8' };
@@ -210,6 +212,7 @@ export function createApp(bindings = {}) {
             );
             builder.setSubscriptionUrl(c.req.url);
             builder.setProxyChain(c.req.query('proxy_chain'));
+            builder.setProxyGroups(c.req.query('proxy_groups'));
             await builder.build();
 
             const userinfo = builder.getSubscriptionUserinfo();
