@@ -1,11 +1,14 @@
-export function emitClashRules(rules = [], translator) {
-    if (!translator) {
+export function emitClashRules(rules = [], translator, resolveTarget) {
+    if (!translator && !resolveTarget) {
         throw new Error('emitClashRules requires a translator function');
     }
+    const targetResolver = typeof resolveTarget === 'function'
+        ? resolveTarget
+        : (outboundName) => translator('outboundNames.' + outboundName);
     const results = [];
 
     rules.forEach(rule => {
-        const outbound = translator('outboundNames.' + rule.outbound);
+        const outbound = targetResolver(rule.outbound);
         (rule.src_ip_cidr || []).forEach(cidr => {
             if (cidr) results.push(`SRC-IP-CIDR,${cidr},${outbound}`);
         });

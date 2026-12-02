@@ -1,8 +1,71 @@
 import { BaseConfigBuilder } from './BaseConfigBuilder.js';
 import { groupProxiesByCountry } from '../utils.js';
-import { SURGE_CONFIG, SURGE_SITE_RULE_SET_BASEURL, SURGE_IP_RULE_SET_BASEURL, generateRules, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES } from '../config/index.js';
+import { SURGE_CONFIG, SURGE_SITE_RULE_SET_BASEURL, SURGE_IP_RULE_SET_BASEURL, generateRules, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES, REJECT_ACTION_RULES } from '../config/index.js';
 import { addProxyWithDedup } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
+import { applyProxyGroupsPlan } from './helpers/proxyGroups.js';
+
+function parseSurgeGroupEntry(entry) {
+    if (entry && typeof entry === 'object') {
+        if (!entry.name) return null;
+        return {
+            name: String(entry.name).trim(),
+            type: entry.type === 'url-test' || entry.type === 'fallback' ? entry.type : 'select',
+            proxies: Array.isArray(entry.proxies) ? [...entry.proxies] : [],
+            ...(entry.url ? { url: entry.url } : {}),
+            ...(entry.interval !== undefined ? { interval: Number(entry.interval) } : {}),
+            ...(entry.tolerance !== undefined ? { tolerance: Number(entry.tolerance) } : {})
+        };
+    }
+    if (typeof entry !== 'string') return null;
+    const match = entry.match(/^(.+?)\s*=\s*([a-zA-Z0-9-]+)(?:,\s*(.*))?$/);
+    if (!match) return null;
+    const [, rawName, rawType, rest] = match;
+    const normalizedType = rawType.toLowerCase();
+    const type = normalizedType === 'url-test' || normalizedType === 'fallback' ? normalizedType : 'select';
+    const parts = (rest || '').split(',').map((part) => part.trim()).filter(Boolean);
+    const proxies = [];
+    const extras = {};
+
+    for (const part of parts) {
+        const eqIndex = part.indexOf('=');
+        if (eqIndex > 0) {
+            const key = part.slice(0, eqIndex).trim().toLowerCase();
+            const value = part.slice(eqIndex + 1).trim();
+            extras[key] = value;
+        } else {
+            proxies.push(part);
+        }
+    }
+
+    const result = {
+        name: rawName.trim(),
+        type,
+        proxies
+    };
+    if (extras.url) result.url = extras.url;
+    if (extras.interval && Number.isFinite(Number(extras.interval))) result.interval = Number(extras.interval);
+    if (extras.tolerance && Number.isFinite(Number(extras.tolerance))) result.tolerance = Number(extras.tolerance);
+    return result;
+}
+
+function serializeSurgeGroupEntry(group) {
+    if (!group?.name) return null;
+    const type = group.type === 'url-test' || group.type === 'fallback' ? group.type : 'select';
+    const members = Array.isArray(group.proxies) ? group.proxies : [];
+    let line = `${group.name} = ${type}`;
+    if (members.length > 0) {
+        line += `, ${members.join(', ')}`;
+    }
+    if (type === 'url-test' || type === 'fallback') {
+        line += `, url=${group.url || 'http://www.gstatic.com/generate_204'}`;
+        line += `, interval=${group.interval ?? 300}`;
+        if (group.tolerance !== undefined) {
+            line += `, tolerance=${group.tolerance}`;
+        }
+    }
+    return line;
+}
 
 // Surge speaks ws/grpc only; xhttp, h2 and v2ray's legacy http obfuscation have
 // no Surge equivalent. Emitting them anyway produced a proxy line that silently
@@ -67,19 +130,61 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
     }
 
     applyProxyChain(target, upstream) {
+        if (/[\r\n,]/.test(upstream)) {
+            throw new Error(`Surge underlying-proxy contains unsupported character: ${upstream}`);
+        }
         this.config.proxies = (this.config.proxies || []).map(proxy => {
-            if (typeof proxy !== 'string' || this.getProxyName(proxy) !== target) return proxy;
+            if (typeof proxy !== 'string' || proxy.trimStart().startsWith('#') || this.getProxyName(proxy) !== target) {
+                return proxy;
+            }
             const withoutExisting = proxy.replace(/,\s*underlying-proxy=[^,]*/g, '');
             return `${withoutExisting}, underlying-proxy=${upstream}`;
         });
     }
 
+    getGroupMembersMap() {
+        const map = new Map();
+        for (const group of this.config['proxy-groups'] || []) {
+            const parsed = parseSurgeGroupEntry(group);
+            if (parsed?.name) {
+                map.set(parsed.name, parsed.proxies);
+            }
+        }
+        return map;
+    }
+
+    applyExplicitProxyGroups(userConfig) {
+        const systemGroups = (this.config['proxy-groups'] || [])
+            .map(parseSurgeGroupEntry)
+            .filter(Boolean);
+
+        const plan = applyProxyGroupsPlan({
+            systemGroups,
+            userConfig,
+            availableProxies: this.getProxyList(),
+            availableProviders: [],
+            translator: this.t,
+            allowReject: true,
+            directDefaultRules: DIRECT_DEFAULT_RULES,
+            rejectActionRules: REJECT_ACTION_RULES
+        });
+
+        this.config['proxy-groups'] = plan.groups
+            .map(serializeSurgeGroupEntry)
+            .filter(Boolean);
+
+        return plan;
+    }
+
     mergeUserProxyGroups(userGroups) {
         if (!Array.isArray(userGroups)) return;
-        const validRefs = new Set(['DIRECT', ...this.getProxyList()]);
         const existingNames = new Set((this.config['proxy-groups'] || [])
             .map(group => this.getGroupName(group))
             .filter(Boolean));
+        const validRefs = new Set(['DIRECT', 'REJECT', ...this.getProxyList(), ...existingNames]);
+        userGroups.forEach(group => {
+            if (group?.name) validRefs.add(group.name);
+        });
         this.config['proxy-groups'] = this.config['proxy-groups'] || [];
 
         userGroups.forEach(group => {
@@ -88,14 +193,11 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
                 ? group.proxies.filter(member => validRefs.has(member))
                 : [];
             if (members.length === 0) return;
-            const type = group.type === 'url-test' ? 'url-test' : 'select';
-            const options = members.join(', ');
-            let line = `${group.name} = ${type}, ${options}`;
-            if (type === 'url-test') {
-                line += `, url=${group.url || 'http://www.gstatic.com/generate_204'}, interval=${group.interval || 300}`;
+            const line = serializeSurgeGroupEntry({ ...group, proxies: members });
+            if (line) {
+                this.config['proxy-groups'].push(line);
+                existingNames.add(group.name);
             }
-            this.config['proxy-groups'].push(line);
-            existingNames.add(group.name);
         });
     }
 
@@ -517,6 +619,7 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
         // domain & non-IP rules must precede IP rules
 
         rules.forEach(rule => {
+            const target = this.resolveOutboundTarget(rule.outbound);
             if (Array.isArray(rule.src_ip_cidr) && rule.src_ip_cidr.length > 0) rule.src_ip_cidr.forEach(cidr => {
                 const value = typeof cidr === 'string' ? cidr.trim() : cidr;
                 if (!value) return;
@@ -526,31 +629,31 @@ export class SurgeConfigBuilder extends BaseConfigBuilder {
 
                 // Surge supports SRC-IP (single IP). Best-effort: downgrade /32 CIDR to SRC-IP.
                 if (typeof safeValue === 'string' && safeValue.endsWith('/32')) {
-                    finalConfig.push(`SRC-IP,${safeValue.slice(0, -3)},${this.t('outboundNames.' + rule.outbound)}`);
+                    finalConfig.push(`SRC-IP,${safeValue.slice(0, -3)},${target}`);
                 } else if (typeof safeValue === 'string' && !safeValue.includes('/')) {
-                    finalConfig.push(`SRC-IP,${safeValue},${this.t('outboundNames.' + rule.outbound)}`);
+                    finalConfig.push(`SRC-IP,${safeValue},${target}`);
                 } else if (typeof safeValue === 'string' && safeValue.includes('/')) {
                     finalConfig.push(`# SRC-IP-CIDR not supported by Surge, skipped: ${safeValue}`);
                 }
             });
             if (rule.domain_suffix) rule.domain_suffix.forEach(suffix => {
-                finalConfig.push(`DOMAIN-SUFFIX,${suffix},${this.t('outboundNames.' + rule.outbound)}`);
+                finalConfig.push(`DOMAIN-SUFFIX,${suffix},${target}`);
             });
             if (rule.domain_keyword) rule.domain_keyword.forEach(keyword => {
-                finalConfig.push(`DOMAIN-KEYWORD,${keyword},${this.t('outboundNames.' + rule.outbound)}`);
+                finalConfig.push(`DOMAIN-KEYWORD,${keyword},${target}`);
             });
             (rule.site_rules || []).filter(site => site).forEach(site => {
-                finalConfig.push(`RULE-SET,${SURGE_SITE_RULE_SET_BASEURL}${site}.conf,${this.t('outboundNames.' + rule.outbound)}`);
+                finalConfig.push(`RULE-SET,${SURGE_SITE_RULE_SET_BASEURL}${site}.conf,${target}`);
             });
             (rule.ip_rules || []).filter(ip => ip).forEach(ip => {
-                finalConfig.push(`RULE-SET,${SURGE_IP_RULE_SET_BASEURL}${ip}.txt,${this.t('outboundNames.' + rule.outbound)}`);
+                finalConfig.push(`RULE-SET,${SURGE_IP_RULE_SET_BASEURL}${ip}.txt,${target}`);
             });
             if (rule.ip_cidr) rule.ip_cidr.forEach(cidr => {
-                finalConfig.push(`IP-CIDR,${cidr},${this.t('outboundNames.' + rule.outbound)},no-resolve`);
+                finalConfig.push(`IP-CIDR,${cidr},${target},no-resolve`);
             });
         });
 
-        finalConfig.push('FINAL,' + this.t('outboundNames.Fall Back'));
+        finalConfig.push('FINAL,' + this.resolveFallbackTarget());
 
         return finalConfig.join('\n');
     }

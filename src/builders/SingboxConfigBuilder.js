@@ -5,6 +5,19 @@ import { deepCopy, groupProxiesByCountry } from '../utils.js';
 import { addProxyWithDedup } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers as buildSelectorMemberList, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { normalizeGroupName } from './helpers/groupNameUtils.js';
+import { applyProxyGroupsPlan } from './helpers/proxyGroups.js';
+
+function parseSingboxDurationSeconds(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value !== 'string') return undefined;
+    const match = value.trim().match(/^(\d+)(s|m|h)?$/i);
+    if (!match) return undefined;
+    const amount = parseInt(match[1], 10);
+    const unit = (match[2] || 's').toLowerCase();
+    if (unit === 'h') return amount * 3600;
+    if (unit === 'm') return amount * 60;
+    return amount;
+}
 
 const ANYTLS_OPTION_KEYS = {
     'idle-session-check-interval': 'idle_session_check_interval',
@@ -128,8 +141,87 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
     }
 
     applyProxyChain(target, upstream) {
-        const outbound = (this.config.outbounds || []).find(item => item?.tag === target);
+        const outbound = (this.config.outbounds || []).find(item => item?.tag === target && item?.server !== undefined);
         if (outbound) outbound.detour = upstream;
+    }
+
+    getGroupMembersMap() {
+        const map = new Map();
+        for (const outbound of this.config.outbounds || []) {
+            if ((outbound?.type === 'selector' || outbound?.type === 'urltest') && outbound.tag) {
+                map.set(outbound.tag, Array.isArray(outbound.outbounds) ? [...outbound.outbounds] : []);
+            }
+        }
+        return map;
+    }
+
+    applyExplicitProxyGroups(userConfig) {
+        const existingOutbounds = this.config.outbounds || [];
+        const systemGroups = [];
+        const nonGroupOutbounds = [];
+
+        for (const outbound of existingOutbounds) {
+            if (outbound?.type === 'selector' || outbound?.type === 'urltest') {
+                const entry = {
+                    name: outbound.tag,
+                    type: outbound.type === 'urltest' ? 'url-test' : 'select',
+                    proxies: Array.isArray(outbound.outbounds) ? [...outbound.outbounds] : []
+                };
+                if (Array.isArray(outbound.providers) && outbound.providers.length > 0) {
+                    entry.use = [...outbound.providers];
+                }
+                if (outbound.url) entry.url = outbound.url;
+                const intervalSeconds = parseSingboxDurationSeconds(outbound.interval);
+                if (intervalSeconds !== undefined) entry.interval = intervalSeconds;
+                if (outbound.tolerance !== undefined) entry.tolerance = outbound.tolerance;
+                systemGroups.push(entry);
+            } else {
+                nonGroupOutbounds.push(outbound);
+            }
+        }
+
+        const plan = applyProxyGroupsPlan({
+            systemGroups,
+            userConfig,
+            availableProxies: this.getProxyList(),
+            availableProviders: this.getAllProviderTags(),
+            translator: this.t,
+            allowReject: false,
+            directDefaultRules: DIRECT_DEFAULT_RULES,
+            rejectActionRules: REJECT_ACTION_RULES
+        });
+
+        const groupOutbounds = plan.groups.map((group) => {
+            // Sing-Box does not support a dedicated fallback outbound type; map it to urltest.
+            const sbType = group.type === 'select' ? 'selector' : 'urltest';
+            const outbound = {
+                type: sbType,
+                tag: group.name,
+                outbounds: group.proxies
+            };
+            if (Array.isArray(group.use) && group.use.length > 0) {
+                outbound.providers = group.use;
+            }
+            if (sbType === 'urltest') {
+                if (group.url) outbound.url = group.url;
+                if (group.interval !== undefined) outbound.interval = `${group.interval}s`;
+                if (group.tolerance !== undefined) outbound.tolerance = group.tolerance;
+            }
+            return outbound;
+        });
+
+        this.config.outbounds = [...groupOutbounds, ...nonGroupOutbounds];
+
+        if (this.config?.dns?.servers?.length > 0) {
+            const dnsServer = this.config.dns.servers[0];
+            if (plan.defaultNodeSelectTarget && plan.defaultNodeSelectTarget !== 'DIRECT') {
+                dnsServer.detour = plan.defaultNodeSelectTarget;
+            } else {
+                delete dnsServer.detour;
+            }
+        }
+
+        return plan;
     }
 
     convertProxy(proxy) {
@@ -614,9 +706,13 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
 
     buildRouteTarget(rule) {
         if (REJECT_ACTION_RULES.has(rule?.outbound) || rule?.outbound === 'REJECT') {
+            const translated = this.t(`outboundNames.${rule.outbound}`);
+            if (this.groupPlan && this.groupPlan.groupMembersMap.has(translated)) {
+                return { outbound: translated };
+            }
             return { action: 'reject' };
         }
-        return { outbound: this.t(`outboundNames.${rule.outbound}`) };
+        return { outbound: this.resolveOutboundTarget(rule.outbound) };
     }
 
     /**
@@ -728,11 +824,11 @@ export class SingboxConfigBuilder extends BaseConfigBuilder {
             { inbound: 'dns-in', action: 'hijack-dns' },
             { action: 'sniff' },
             { clash_mode: 'direct', outbound: 'DIRECT' },
-            { clash_mode: 'global', outbound: this.t('outboundNames.Node Select') }
+            { clash_mode: 'global', outbound: this.resolveNodeSelectTarget() }
         );
 
         this.config.route.auto_detect_interface = true;
-        this.config.route.final = this.t('outboundNames.Fall Back');
+        this.config.route.final = this.resolveFallbackTarget();
         // 如果启用了 Clash UI，添加配置
         // 如果启用 Clash UI 或传入了自定义参数，添加/覆盖 Clash API 配置
         if (this.enableClashUI || this.externalController || this.externalUiDownloadUrl) {

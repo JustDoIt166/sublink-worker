@@ -111,8 +111,7 @@ export function createApp(bindings = {}) {
                 includeAutoSelect,
                 ruleOrder
             );
-            builder.setProxyChain(c.req.query('proxy_chain'));
-            builder.setProxyGroups(c.req.query('proxy_groups'));
+            applyProxyRoutingParams(builder, c);
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             if (userinfo) {
@@ -163,8 +162,7 @@ export function createApp(bindings = {}) {
                 includeAutoSelect,
                 ruleOrder
             );
-            builder.setProxyChain(c.req.query('proxy_chain'));
-            builder.setProxyGroups(c.req.query('proxy_groups'));
+            applyProxyRoutingParams(builder, c);
             await builder.build();
             const userinfo = builder.getSubscriptionUserinfo();
             const headers = { 'Content-Type': 'text/yaml; charset=utf-8' };
@@ -211,8 +209,7 @@ export function createApp(bindings = {}) {
                 ruleOrder
             );
             builder.setSubscriptionUrl(c.req.url);
-            builder.setProxyChain(c.req.query('proxy_chain'));
-            builder.setProxyGroups(c.req.query('proxy_groups'));
+            applyProxyRoutingParams(builder, c);
             await builder.build();
 
             const userinfo = builder.getSubscriptionUserinfo();
@@ -458,6 +455,11 @@ function parseJsonArray(raw) {
 
 function parseBooleanFlag(value) {
     return value === 'true' || value === true;
+}
+
+function applyProxyRoutingParams(builder, c) {
+    builder.setProxyChain(c.req.query('proxy_chain'));
+    builder.setProxyGroups(c.req.query('proxy_groups'));
 }
 
 function getRequestHeader(request, name) {

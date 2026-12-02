@@ -342,12 +342,56 @@ npm run build
 7. 新增测试通过，完整 Vitest 和构建命令通过。
 8. `CF-Workers-SUB` 只传递链路参数，不复制核心逻辑。
 
-## 节点分组扩展
+## 节点分组扩展（新版契约）
 
-调用层使用 `proxy_groups` 传递用户自定义分组，格式复用 Clash 的 `proxy-groups` 对象：
+调用层通过 `proxy_groups` 传递节点分组配置，支持向后兼容的数组形式与完整控制的对象形式：
 
 ```json
-[{"name":"流媒体","type":"select","proxies":["香港01","美国02"]}]
+{
+  "mode": "merge",
+  "defaultGroup": "🚀 主选择",
+  "groups": [
+    {
+      "name": "🇭🇰 香港入口",
+      "type": "url-test",
+      "proxies": ["HK-01", "HK-02"],
+      "filter": "^HK-",
+      "exclude": "过期|流量",
+      "includeAll": false,
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "tolerance": 50
+    },
+    {
+      "name": "🇺🇸 美国落地",
+      "type": "select",
+      "proxies": ["US-01", "US-02"]
+    }
+  ],
+  "disabled": ["Auto Select"],
+  "order": ["🇭🇰 香港入口", "🇺🇸 美国落地", "Node Select"]
+}
 ```
 
-三个 Builder 分别输出 Sing-box 的 selector、Mihomo 的 proxy-group 和 Surge 的 `[Proxy Group]`。成员引用使用清洗和重命名后的最终节点名。Xray 透传接口忽略该参数。
+- `mode`: `"merge"`（默认，覆写同名系统组、支持 `disabled` 移除系统组与 `order` 排序，新分组自动暴露给未覆写的系统选择组）或 `"replace"`（仅输出声明的分组，直连/拦截规则保持 `DIRECT`/`REJECT`，其余未声明组名的分流规则、兜底与 Sing-Box DNS detour 重定向到 `defaultGroup`）。
+- 支持分组互相引用与分组环路检测；`type` 支持 `select`、`url-test`、`fallback`（Sing-Box 中 `fallback` 映射为 `urltest`）。
+- 三个 Builder 分别输出 Sing-Box `selector`/`urltest`、Mihomo `proxy-groups` 和 Surge `[Proxy Group]`；`/xray` 忽略该参数。
+
+## 链式代理分组跳点与结构化契约
+
+`proxy_chain` 除兼容逗号单链（`Entry,Exit`）和数组格式（`[["Entry","Exit"]]`）外，支持结构化链路数组：
+
+```json
+[
+  {
+    "name": "香港进美区出",
+    "nodes": ["🇭🇰 香港入口", "🇺🇸 美国落地"],
+    "enabled": true
+  }
+]
+```
+
+- 每一跳均可指定**具体节点**或**节点分组**。
+- 分组作为前置跳点（`upstream`）时，直接写入下游节点的 `detour` / `dialer-proxy` / `underlying-proxy`。
+- 分组作为目标跳点（`target`）时，自动递归展开其包含的全部叶子代理节点并统一设置前置代理。
+- 在「代理链路边 + 分组包含边」联合有向图上执行 DFS 环路校验，防止 `Exit -> EntryGroup -> Exit` 等循环拨号配置。

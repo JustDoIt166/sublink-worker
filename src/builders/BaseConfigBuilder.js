@@ -3,6 +3,8 @@ import { createStableProviderName, deepCopy, tryDecodeSubscriptionLines, decodeB
 import { createTranslator } from '../i18n/index.js';
 import { generateRules, getOutbounds, PREDEFINED_RULE_SETS } from '../config/index.js';
 import { parseProxyChains, createProxyChainEdges } from './helpers/proxyChain.js';
+import { parseProxyGroupsConfig, resolveGroupAlias } from './helpers/proxyGroups.js';
+import { normalizeGroupName } from './helpers/groupNameUtils.js';
 import { InvalidPayloadError } from '../services/errors.js';
 
 export class BaseConfigBuilder {
@@ -23,6 +25,7 @@ export class BaseConfigBuilder {
         this.proxyChainInput = undefined;
         this.proxyChainEdges = new Map();
         this.proxyGroupsInput = undefined;
+        this.groupPlan = null;
     }
 
     setProxyChain(value) {
@@ -36,39 +39,112 @@ export class BaseConfigBuilder {
     }
 
     async build() {
-        const customItems = await this.parseCustomItems();
+        let explicitGroupsConfig = null;
+        let requestedChains = [];
         try {
-            if (this.proxyGroupsInput != null && this.proxyGroupsInput !== '') {
-                const parsedGroups = typeof this.proxyGroupsInput === 'string'
-                    ? JSON.parse(this.proxyGroupsInput)
-                    : this.proxyGroupsInput;
-                if (!Array.isArray(parsedGroups)) throw new Error('proxy_groups must be a JSON array');
-                const groups = parsedGroups.filter(group => group && typeof group === 'object');
-                if (groups.some(group => typeof group.name !== 'string' || !group.name.trim())) {
-                    throw new Error('proxy_groups contains a group without a name');
-                }
-                this.pendingUserProxyGroups = [
-                    ...(this.pendingUserProxyGroups || []),
-                    ...deepCopy(groups)
-                ];
-            }
-            const names = customItems.map(item => item?.tag ?? item?.name).filter(Boolean);
-            const inheritedChains = customItems
-                .filter(item => item?.detour || item?.dialerProxy || item?.underlyingProxy)
-                .map(item => [item.detour || item.dialerProxy || item.underlyingProxy, item.tag ?? item.name]);
-            const requestedChains = this.proxyChainInput != null && this.proxyChainInput !== ''
+            explicitGroupsConfig = parseProxyGroupsConfig(this.proxyGroupsInput);
+            requestedChains = this.proxyChainInput != null && this.proxyChainInput !== ''
                 ? parseProxyChains(this.proxyChainInput)
                 : [];
-            const requestedTargets = new Set(requestedChains.flatMap(chain => chain.slice(1)));
-            const retainedInherited = inheritedChains.filter(chain => !requestedTargets.has(chain[1]));
-            this.proxyChainEdges = createProxyChainEdges([...retainedInherited, ...requestedChains], names);
         } catch (error) {
             throw new InvalidPayloadError(error.message);
         }
+
+        const customItems = await this.parseCustomItems();
+        const rawProxyNames = customItems.map(item => item?.tag ?? item?.name).filter(Boolean);
+        const inheritedChains = customItems
+            .filter(item => item?.detour || item?.dialerProxy || item?.underlyingProxy)
+            .map(item => [item.detour || item.dialerProxy || item.underlyingProxy, item.tag ?? item.name]);
+
         this.addCustomItems(customItems);
-        this.applyProxyChains();
         this.addSelectors();
+
+        try {
+            if (explicitGroupsConfig) {
+                this.groupPlan = this.applyExplicitProxyGroups(explicitGroupsConfig);
+            }
+
+            const finalProxyNames = this.getProxyList();
+            const finalProxySet = new Set(finalProxyNames);
+            const groupMembersMap = this.getGroupMembersMap();
+            const groupNameByNorm = new Map(
+                Array.from(groupMembersMap.keys()).map(name => [normalizeGroupName(name), name])
+            );
+
+            // Allow callers to reference system groups by canonical key (e.g. "Auto Select") or localized display name.
+            const normalizedRequestedChains = requestedChains.map(chain =>
+                chain.map(hop => finalProxySet.has(hop) ? hop : resolveGroupAlias(hop, groupNameByNorm, this.t))
+            );
+
+            const requestedTargets = new Set();
+            for (const chain of normalizedRequestedChains) {
+                for (const hop of chain.slice(1)) {
+                    if (finalProxySet.has(hop)) {
+                        requestedTargets.add(hop);
+                    } else if (groupMembersMap.has(hop)) {
+                        const stack = [hop];
+                        const seen = new Set();
+                        while (stack.length > 0) {
+                            const current = stack.pop();
+                            if (seen.has(current)) continue;
+                            seen.add(current);
+                            for (const member of groupMembersMap.get(current) || []) {
+                                if (finalProxySet.has(member)) requestedTargets.add(member);
+                                else if (groupMembersMap.has(member)) stack.push(member);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Drop inherited chains whose target proxy was filtered out by the target client or overridden by explicit proxy_chain.
+            const retainedInherited = inheritedChains.filter(chain =>
+                finalProxySet.has(chain[1]) && !requestedTargets.has(chain[1])
+            );
+
+            this.proxyChainEdges = createProxyChainEdges(
+                [...retainedInherited, ...normalizedRequestedChains],
+                {
+                    proxyNames: finalProxyNames,
+                    rawProxyNames,
+                    groupMembersMap
+                }
+            );
+            this.applyProxyChains();
+        } catch (error) {
+            throw new InvalidPayloadError(error.message);
+        }
+
         return this.formatConfig();
+    }
+
+    getGroupMembersMap() {
+        return new Map();
+    }
+
+    applyExplicitProxyGroups() {
+        return null;
+    }
+
+    resolveOutboundTarget(outboundName) {
+        if (this.groupPlan) {
+            return this.groupPlan.resolveRouteTarget(outboundName);
+        }
+        return this.t(`outboundNames.${outboundName}`);
+    }
+
+    resolveNodeSelectTarget() {
+        if (this.groupPlan) {
+            return this.groupPlan.defaultNodeSelectTarget;
+        }
+        return this.t('outboundNames.Node Select');
+    }
+
+    resolveFallbackTarget() {
+        if (this.groupPlan) {
+            return this.groupPlan.defaultFallbackTarget;
+        }
+        return this.t('outboundNames.Fall Back');
     }
 
     applyProxyChains() {

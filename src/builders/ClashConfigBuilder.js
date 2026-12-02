@@ -1,11 +1,12 @@
 import yaml from 'js-yaml';
-import { CLASH_CONFIG, generateRules, generateClashRuleSets, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES } from '../config/index.js';
+import { CLASH_CONFIG, generateRules, generateClashRuleSets, getOutbounds, PREDEFINED_RULE_SETS, DIRECT_DEFAULT_RULES, REJECT_ACTION_RULES } from '../config/index.js';
 import { BaseConfigBuilder } from './BaseConfigBuilder.js';
 import { deepCopy, groupProxiesByCountry, buildCountryNameFilter } from '../utils.js';
 import { addProxyWithDedup } from './helpers/proxyHelpers.js';
 import { buildSelectorMembers, buildNodeSelectMembers, buildCustomRuleMembers, uniqueNames } from './helpers/groupBuilder.js';
 import { emitClashRules, sanitizeClashProxyGroups } from './helpers/clashConfigUtils.js';
 import { normalizeGroupName, findGroupIndexByName } from './helpers/groupNameUtils.js';
+import { applyProxyGroupsPlan } from './helpers/proxyGroups.js';
 import { InvalidConfigError } from '../services/errors.js';
 
 /**
@@ -158,6 +159,52 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
     applyProxyChain(target, upstream) {
         const proxy = (this.config.proxies || []).find(item => item?.name === target);
         if (proxy) proxy['dialer-proxy'] = upstream;
+    }
+
+    getGroupMembersMap() {
+        const map = new Map();
+        for (const group of this.config['proxy-groups'] || []) {
+            if (group?.name) {
+                map.set(group.name, Array.isArray(group.proxies) ? [...group.proxies] : []);
+            }
+        }
+        return map;
+    }
+
+    applyExplicitProxyGroups(userConfig) {
+        const plan = applyProxyGroupsPlan({
+            systemGroups: this.config['proxy-groups'] || [],
+            userConfig,
+            availableProxies: this.getProxyList(),
+            availableProviders: this.getAllProviderNames(),
+            translator: this.t,
+            allowReject: true,
+            directDefaultRules: DIRECT_DEFAULT_RULES,
+            rejectActionRules: REJECT_ACTION_RULES
+        });
+
+        this.config['proxy-groups'] = plan.groups.map((group) => {
+            const clashGroup = {
+                name: group.name,
+                type: group.type,
+                proxies: group.proxies
+            };
+            if (group.type === 'url-test' || group.type === 'fallback') {
+                clashGroup.url = group.url || 'https://www.gstatic.com/generate_204';
+                clashGroup.interval = group.interval ?? 300;
+                clashGroup.lazy = group.lazy ?? false;
+                if (group.tolerance !== undefined) clashGroup.tolerance = group.tolerance;
+            }
+            if (Array.isArray(group.use) && group.use.length > 0) {
+                clashGroup.use = group.use;
+            }
+            if (group.filter) {
+                clashGroup.filter = group.filter;
+            }
+            return clashGroup;
+        });
+
+        return plan;
     }
 
     convertProxy(proxy) {
@@ -712,7 +759,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
             ...site_rule_providers,
             ...ip_rule_providers
         };
-        const ruleResults = emitClashRules(rules, this.t);
+        const ruleResults = emitClashRules(rules, this.t, (outbound) => this.resolveOutboundTarget(outbound));
 
         // Add proxy-providers if we have any
         if (this.providerUrls.length > 0) {
@@ -727,7 +774,7 @@ export class ClashConfigBuilder extends BaseConfigBuilder {
 
         this.config.rules = [
             ...ruleResults,
-            `MATCH,${this.t('outboundNames.Fall Back')}`
+            `MATCH,${this.resolveFallbackTarget()}`
         ];
 
         // Enable Clash UI (external controller/dashboard) when requested or when custom UI params are provided
